@@ -934,6 +934,8 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             const names = ['item', 'index'];
             let result;
 
+            log({parsedList});
+
             if (closure.argumentList.length >= 1) {
                 names[0] = closure.argumentList[0]?.name ?? names[0];
                 names[1] = closure.argumentList[1]?.name ?? names[1];
@@ -987,22 +989,89 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
     ],
     helpString: `
         <div>
-            It runs a test over the provided array, returning <code>true</code> or <code>false</code> depending on wheter the array passes the test or not. Your test must return <code>true</code> or <code>false</code> on the pipe, otherwise it will return <code>false</code>.
+            It runs a test over the provided array, returning <code>true</code> or <code>false</code> depending on wheter any item in the array passes the test or not. Your test must return <code>true</code> or <code>false</code> on the pipe, otherwise it will return <code>false</code>. As long as one item passes the test, it will return <code>true</code>.
         </div>
         <div>
             <strong>Example:</strong>
             <ul>
                 <li>
-                    <pre><code>/array-some ["Text 1", "Text 2"] {: /tag-exists {{var::item}} :}</code></pre>
+                    <pre><code>/array-some array="[\\"Text 1\\", \\"Text 2\\"]" {: /tag-exists {{var::item}} :}</code></pre>
                     <small>Returns: <code>true</code> if tag with the name exists</small>
                 </li>
                 <li>
-                    <pre><code>/setvar key=myTagList ["Text 1", "Text 2"] | /array-some myTagList {: /tag-exists {{var::item}} :}</code></pre>
+                    <pre><code>/setvar key=myTagList ["Text 1", "Text 2"] | /array-some array=myTagList {: /tag-exists {{var::item}} :}</code></pre>
                     <small>Returns: <code>true</code> if tag with the name exists</small>
                 </li>
                 <li>
-                    <pre><code>/array-some ["Text 1", "Text 2"] {: tag= /tag-exists {{var::tag}} :}</code></pre>
+                    <pre><code>/array-some array="[\\"Text 1\\", \\"Text 2\\"]" {: tag= /tag-exists {{var::tag}} :}</code></pre>
                     <small>Returns: <code>true</code> if tag with the name exists</small>
+                </li>
+            </ul>
+        </div>
+    `,
+}));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'array-merge',
+    /**
+     * @param {NamedArguments} args
+     * @param {string} value
+     * @returns {string}
+     */
+    callback(args, value) {
+        if (!args.source) return '[]';
+
+        try {
+            const { source: rawSource } = args;
+            const sourceArray = structuredClone(findArrayFromScope(args, String(rawSource)) || []);
+            const toMergeArray = structuredClone(findArrayFromScope(args, String(value)) || []);
+
+            const newArray = [
+                ...sourceArray,
+                ...toMergeArray,
+            ];
+
+            return JSON.stringify(newArray);
+        } catch (err) {
+            error({err});
+            return String(args.source);
+        }
+    },
+    returns: 'the new array',
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'source',
+            description: 'The list where the items will be added to',
+            typeList: [
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: JSON.stringify([]),
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'List to be merged with the source.',
+            typeList: [
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: '',
+            isRequired: true,
+        }),
+    ],
+    helpString: `
+        <div>
+            It will merge the items from two arrays into one. It will not modify the source, and it will return the new array.
+        </div>
+        <div>
+            <strong>Example:</strong>
+            <ul>
+                <li>
+                    <pre><code>/array-merge source="[\\"Text 1\\", \\"Text 2\\"]" "[\\"Text 3\\", \\"Text 4\\"]" </code></pre>
+                    <small>Returns: <code>["Text 1", "Text 2", "Text 3", "Text 4"]</code></small>
                 </li>
             </ul>
         </div>
