@@ -1328,6 +1328,141 @@ function registerMacros() {
         }
     });
 
+    macros.register('setvarindexes', {
+        category: macros.category.UTILITY,
+        list: {
+            min: 0
+        },
+        returnType: macros.valueType.STRING,
+        returns: 'It returns an empty string.',
+        description: 'Sets the value of a local variable at a given index path.',
+        unnamedArgs: [{
+            name: 'varname',
+            type: macros.valueType.STRING,
+            description: 'The name of the variable.',
+            optional: false,
+        },{
+            name: 'value',
+            type: Object.values(macros.valueType),
+            description: 'New value of the variable at the given index.',
+            optional: false,
+        },{
+            name: 'indexes',
+            type: macros.valueType.STRING,
+            description: 'The index/es used to target a value of the variable.',
+            optional: false,
+        }],
+        handler: function ({args: [varname, value, ...indexes]}) {
+            log('setvarindexes', {
+                varname,
+                value,
+                indexes: structuredClone(indexes)
+            });
+
+            if (!indexes?.length) return '';
+
+            const rawVariable = localVariables.get(varname);
+            const rawType = typeof rawVariable;
+
+            if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
+
+            try {
+                const variable = rawType === 'string' ?
+                    JSON.parse(rawVariable) :
+                    structuredClone(rawVariable);
+
+                if (!variable || typeof variable !== 'object')
+                    return '';
+
+                const lastIndex = indexes.pop();
+                let current = variable;
+
+                for (const index of indexes)
+                    current = current[index];
+
+                const pushValue = Array.isArray(current) && Number(lastIndex) < 0;
+
+                if (pushValue) current.push(value);
+                else current[lastIndex] = value;
+
+                log('setvarindexes', {variable});
+
+                localVariables.set(varname, variable);
+
+                return '';
+            } catch (err) {
+                error({err});
+                return '';
+            }
+        }
+    });
+
+    macros.register('setglobalvarindexes', {
+        category: macros.category.UTILITY,
+        list: {
+            min: 0
+        },
+        returnType: macros.valueType.STRING,
+        returns: 'It returns an empty string.',
+        description: 'Sets the value of a global variable at a given index path.',
+        unnamedArgs: [{
+            name: 'varname',
+            type: macros.valueType.STRING,
+            description: 'The name of the global variable.',
+            optional: false,
+        },{
+            name: 'value',
+            type: Object.values(macros.valueType),
+            description: 'New value of the global variable at the given index.',
+            optional: false,
+        },{
+            name: 'indexes',
+            type: macros.valueType.STRING,
+            description: 'The index/es used to target a value of the global variable.',
+            optional: false,
+        }],
+        handler: function ({args: [varname, value, ...indexes]}) {
+            log('setglobalvarindexes', {
+                varname,
+                value,
+                indexes: structuredClone(indexes)
+            });
+
+            if (!indexes?.length) return '';
+
+            const rawVariable = globalVariables.get(varname);
+            const rawType = typeof rawVariable;
+
+            if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
+
+            try {
+                const variable = rawType === 'string' ?
+                    JSON.parse(rawVariable) :
+                    structuredClone(rawVariable);
+
+                if (!variable || typeof variable !== 'object')
+                    return '';
+
+                const lastIndex = indexes.pop();
+                let current = variable;
+
+                for (const index of indexes)
+                    current = current[index];
+
+                current[lastIndex] = value;
+
+                log('setglobalvarindexes', {variable});
+
+                globalVariables.set(varname, variable);
+
+                return '';
+            } catch (err) {
+                error({err});
+                return '';
+            }
+        }
+    });
+
     macros.register('arrayjoin', {
         category: macros.category.UTILITY,
         returnType: macros.valueType.STRING,
