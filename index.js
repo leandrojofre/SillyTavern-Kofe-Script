@@ -527,7 +527,6 @@ function arrayManipulationCommand(args, [target, ...items], {operation = 'pop', 
     }
 }
 
-
 /**
  * @param {string} value
  * @returns {any}
@@ -698,7 +697,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
     callback: function (namedArgs,/**@type {string} */ arrayInput) {
         if (!arrayInput) return JSON.stringify([]);
 
-        log('new-set-from-list input:', arrayInput);
+        log('new-set-from-list', {arrayInput});
 
         try {
             const arrayItems = JSON.parse(arrayInput);
@@ -1081,13 +1080,8 @@ function registerMacros() {
         list: {
             min: 0
         },
-        returnType: [
-            macros.valueType.STRING,
-            macros.valueType.NUMBER,
-            macros.valueType.INTEGER,
-            macros.valueType.BOOLEAN,
-        ],
-        description: 'Fetches the value of a local variable at a given index.',
+        returnType: Object.values(macros.valueType),
+        description: 'Fetches the value of a local variable at a given index path.',
         unnamedArgs: [{
             name: 'varname',
             type: macros.valueType.STRING,
@@ -1134,17 +1128,12 @@ function registerMacros() {
         list: {
             min: 0
         },
-        returnType: [
-            macros.valueType.STRING,
-            macros.valueType.NUMBER,
-            macros.valueType.INTEGER,
-            macros.valueType.BOOLEAN,
-        ],
-        description: 'Fetches the value of a global variable at a given index.',
+        returnType: Object.values(macros.valueType),
+        description: 'Fetches the value of a global variable at a given index path.',
         unnamedArgs: [{
             name: 'varname',
             type: macros.valueType.STRING,
-            description: 'The name of the variable.',
+            description: 'The name of the global variable.',
             optional: false,
         },{
             name: 'indexes',
@@ -1163,7 +1152,7 @@ function registerMacros() {
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
 
             try {
-                const variable = JSON.parse(rawVariable);
+                const variable = rawType === 'string' ? JSON.parse(rawVariable) : rawVariable;
 
                 if (!variable || typeof variable !== 'object') return '';
 
@@ -1200,7 +1189,7 @@ function registerMacros() {
             type: macros.valueType.STRING,
         }],
         handler({args: [list, glue]}) {
-            log('getglobalvarindexes', {list, glue});
+            log('arrayjoin', {list, glue});
 
             if (!list?.length) return '';
 
