@@ -84,6 +84,10 @@ const ifOperations = {
     lte: (left, right) => left <= right,
     in: (left, right) => left?.includes && left.includes(right),
     nin: (left, right) => left?.includes && !left.includes(right),
+    and: (left, right) => Boolean(left && right),
+    or: (left, right) => Boolean(left || right),
+    nor: (left, right) => !Boolean(left || right),
+    len: (left, right) => left?.length !== undefined && left.length >= Number(right),
     ovlp: (left, right) => {
         const leftArray = typeof left === 'string' && left.includes(',') ? left.split(/,( )*/) : left;
         const rightArray = typeof right === 'string' && right.includes(',') ? right.split(/,( )*/) : right;
@@ -1224,7 +1228,7 @@ function registerMacros() {
 
     macros.register('condition', {
         category: macros.category.UTILITY,
-        description: 'Allows to perform a boolean operation based off the given parameters. The rule operations are the same as the /if command. Extra comparison rules are: ovlp (Checks if two arrays overlap, sharing a value - It accepts comma separated lists) and test (Checks if regex at the left finds a match in text at right).',
+        description: 'Allows to perform a boolean operation based off the given parameters. The rule operations are the same as the /if command. There are extra comparison rules. ovlp: Checks if two arrays overlap, sharing a value - It accepts comma separated lists. test: Checks if regex at the left finds a match in text at right. and: Checks if both left and right are truth. or: Checks if either left or right is truth. nor: Checks if both left and right are not truth. len: Checks if the length of left (array or text) is equal or higher than the value sent at right (number).',
         returnType: macros.valueType.BOOLEAN,
         unnamedArgs: [{
             name: 'left',
@@ -1252,17 +1256,35 @@ function registerMacros() {
                 macros.valueType.STRING,
             ],
         }],
-        handler({args: [left, rule, right], rawOriginal}) {
-            rule = rule.toLowerCase();
+        handler({args: [left, rule, right]}) {
+            log('condition', {left, rule, right});
+
+            rule = rule?.toLowerCase();
 
             if (rule in ifOperations !== true) {
                 return String(isTrueBoolean(left));
             }
 
-            left = parseRawValues(left);
-            right = parseRawValues(right);
+            let parsedLeft = '', parsedRight = '';
 
-            return String(ifOperations[rule](left, right) || false);
+            try {
+                parsedLeft = localVariables.get(left);
+                parsedLeft = parsedLeft === '' ? globalVariables.get(left) : parsedLeft;
+            } catch (error) {}
+
+            try {
+                parsedRight = localVariables.get(right);
+                parsedRight = parsedRight === '' ? globalVariables.get(right) : parsedRight;
+            } catch (error) {}
+
+            parsedLeft = parseRawValues(parsedLeft === '' ? left : parsedLeft);
+            parsedRight = parseRawValues(parsedRight === '' ? right : parsedRight);
+
+            const result = ifOperations[rule](parsedLeft, parsedRight);
+
+            log('condition', {parsedLeft, rule, parsedRight, result});
+
+            return String(result || false);
         },
     })
 }
