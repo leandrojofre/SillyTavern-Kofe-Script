@@ -449,7 +449,7 @@ async function getRawEntryField(args, uid) {
 function findGetSetForCommandScope(args, target) {
     let get, set;
 
-    if (args._scope.existsVariable(target)) {
+    if (args?._scope && args._scope.existsVariable(target)) {
         get = () => args._scope.getVariable(target);
         set = (value) => args._scope.setVariable(target, JSON.stringify(value));
     } else if (localVariables.has(target)) {
@@ -485,16 +485,17 @@ function findArrayFromScope(args, target) {
 
     if (!validValue) return [];
 
-    log({list, listType})
+    try {
+        const value = listType === 'string' ?
+            JSON.parse(escapeNewlines(list)) :
+            Array.from(list ?? []);
 
-    const value = listType === 'string' ?
-        JSON.parse(escapeNewlines(list)) :
-        Array.from(list ?? []);
-    log({value})
+        return Array.isArray(value) ? value : [];
+    } catch (error) {
+        log('Raw Parse Failed', {error});
 
-    const isList = Array.isArray(value);
-
-    return isList ? value : [];
+        return [];
+    }
 }
 
 /**
