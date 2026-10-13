@@ -802,6 +802,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
                 ARGUMENT_TYPE.VARIABLE_NAME,
                 ARGUMENT_TYPE.LIST
             ],
+            enumProvider: commonEnumProviders.variables('all'),
         }),
     ],
     returns: 'The removed element',
@@ -841,6 +842,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
                 ARGUMENT_TYPE.VARIABLE_NAME,
                 ARGUMENT_TYPE.LIST
             ],
+            enumProvider: commonEnumProviders.variables('all'),
         }),
     ],
     returns: 'The removed element',
@@ -881,6 +883,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
                 ARGUMENT_TYPE.VARIABLE_NAME,
                 ARGUMENT_TYPE.LIST
             ],
+            enumProvider: commonEnumProviders.variables('all'),
         }),
         SlashCommandArgument.fromProps({
             description: 'items to add',
