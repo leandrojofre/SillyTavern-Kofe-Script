@@ -1009,6 +1009,91 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
     `,
 }));
 
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'delete-at',
+    /**
+     * @param {NamedArguments} args
+     * @param {string} value
+     * @returns {string}
+     */
+    callback(args, value) {
+        const returnOnError = value || ''
+        if (!args.index) return returnOnError;
+
+        try {
+            const { get: getSource } = findGetSetForCommandScope(args, String(value));
+            const { get: getIndex } = findGetSetForCommandScope(args, String(args.index));
+
+            const rawDeletionSource = structuredClone(getSource() || '');
+            const rawIndex = structuredClone(getIndex() || '');
+
+            const deletionSource = parseRawValues(rawDeletionSource);
+            const index = parseRawValues(rawIndex);
+
+            if (!deletionSource || !rawIndex) return returnOnError;
+            if (typeof deletionSource !== 'object') return returnOnError;
+
+            if (Array.isArray(deletionSource)) {
+                if (typeof index !== 'number') return returnOnError;
+
+                deletionSource.splice(index, 1);
+            } else {
+                delete deletionSource[index];
+            }
+
+            return JSON.stringify(deletionSource);
+        } catch (err) {
+            error({err});
+            return returnOnError;
+        }
+    },
+    returns: 'the new array',
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'index',
+            description: 'The index to remove from the list or dictionary.',
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: JSON.stringify([]),
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'Deletion source.',
+            typeList: [
+                ARGUMENT_TYPE.DICTIONARY,
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: '',
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+    ],
+    helpString: `
+        <div>
+            It will delete the selected index from the list or array. It accepts variable names both at the source and value. If a variable name is given, it will not be modified.
+        </div>
+        <div>
+            <strong>Example:</strong>
+            <ul>
+                <li>
+                    <pre><code>/delete-at index="name" {name: "John", age: 30}</code></pre>
+                    <small>Returns: <code>{age: 30}</code></small>
+                </li>
+                <li>
+                    <pre><code>/delete-at index="1" [0, 1, 2, 3]</code></pre>
+                    <small>Returns: <code>[0, 2, 3]</code></small>
+                </li>
+            </ul>
+        </div>
+    `,
+}));
+
 // * MARK:Macros Registration
 
 function registerMacros() {
