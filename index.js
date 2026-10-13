@@ -1508,6 +1508,48 @@ function registerMacros() {
         }
     });
 
+    macros.register('arrayshuffle', {
+        category: macros.category.UTILITY,
+        returnType: macros.valueType.STRING,
+        description: 'It will merge a list into a string, using the input text as glue. The items will be sorted randomly (shuffled) before gluing them together.',
+        unnamedArgs: [{
+            name: 'list',
+            description: 'variable name or array',
+            defaultValue: '[]',
+            optional: false,
+            type: macros.valueType.STRING,
+        }, {
+            name: 'glue',
+            description: 'text used to glue list items together',
+            defaultValue: ', ',
+            optional: true,
+            type: macros.valueType.STRING,
+        }],
+        handler({args: [list, glue]}) {
+            log('arrayjoin', {list, glue});
+
+            if (!list?.length) return '';
+
+            /** @type {any[]} */
+            let array;
+
+            try {
+                array = localVariables.get(list) || globalVariables.get(list) || list;
+                array = typeof array === 'string' ? JSON.parse(array) : array;
+                array = Array.isArray(array) ? array : [];
+
+                if (!array?.length) return '';
+
+                return array
+                    .toSorted(() => Math.random() - 0.5)
+                    .join(glue || ', ');
+            } catch (err) {
+                error('[Error parsing an array]', err);
+                return list;
+            }
+        }
+    });
+
     macros.register('condition', {
         category: macros.category.UTILITY,
         description: 'Allows to perform a boolean operation based off the given parameters. The rule operations are the same as the /if command. There are extra comparison rules. ovlp: Checks if two arrays overlap, sharing a value - It accepts comma separated lists. test: Checks if regex at the left finds a match in text at right. and: Checks if both left and right are truth. or: Checks if either left or right is truth. nor: Checks if both left and right are not truth. len: Checks if the length of left (array or text) is equal or higher than the value sent at right (number).',
