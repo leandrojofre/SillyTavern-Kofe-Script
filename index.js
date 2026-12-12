@@ -1040,6 +1040,114 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 }));
 
 SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'foreach',
+    /**
+     * @param {NamedArguments} args
+     */
+    async callback(args, value) {
+        const originalPipe = args?._scope?.pipe ?? '';
+
+        if (!value || !Array.isArray(value)) return originalPipe;
+
+        try {
+            const [ objectRaw, closure ] = value;
+            const isClosure = closure instanceof SlashCommandClosure;
+
+            if (!isClosure) return originalPipe;
+
+            const { get: getObject } = findGetSetForCommandScope(args,
+                typeof objectRaw === 'string' ? objectRaw.trim() : objectRaw,
+            );
+
+            const object = parseRawValue(structuredClone(getObject()));
+
+            if (typeof object !== 'object') return originalPipe;
+
+            const names = ['item', 'index'];
+            let result;
+
+            log({value});
+
+            if (closure.argumentList.length >= 1) {
+                names[0] = closure.argumentList[0]?.name ?? names[0];
+                names[1] = closure.argumentList[1]?.name ?? names[1];
+            }
+
+            for (const [idx, item] of Object.entries(object)) {
+                const value = typeof item === 'string' ? item : JSON.stringify(item);
+
+                closure.scope.setMacro('item', value, true);
+                closure.scope.setMacro('index', idx, true);
+                closure.argumentList = [
+                    /** @type {NamedArgumentAssignment} */({name: names[0], value}),
+                    /** @type {NamedArgumentAssignment} */({name: names[1], value: String(idx)}),
+                ];
+
+                closure.breakController = new SlashCommandBreakController();
+
+                result = await closure.execute();
+
+                if (result.isAborted) break;
+                if (result.isBreak) break;
+            }
+
+            return String(result?.pipe ?? originalPipe);
+        } catch (err) {
+            error({err});
+            return originalPipe;
+        }
+    },
+    returns: 'true or false',
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'The list you want to run a test over',
+            typeList: [
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.DICTIONARY,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: JSON.stringify([]),
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+        SlashCommandArgument.fromProps({
+            description: 'Operation that you will perform over the array.',
+            typeList: [
+                ARGUMENT_TYPE.CLOSURE
+            ],
+            defaultValue: '',
+            isRequired: true,
+        }),
+    ],
+    helpString: `
+        <div>
+            It runs a set of commands once per each item in the provided dictionary or list. The closure containing the commands is given the item and its index, relative to the source object, on each iteration.
+        </div>
+        <div>
+            <strong>Example:</strong>
+            <ul>
+                <li>
+                    <pre><code>/foreach ["Text 1","Text 2"] {: /echo {{var::index}} - {{var::item}} :}</code></pre>
+                    <small>The base of how the command works with lists</small>
+                </li>
+                <li>
+                    <pre><code>/foreach {"first":"Text 1","second":"Text 2"} {: /echo {{var::index}} - {{var::item}} :}</code></pre>
+                    <small>The base of how the command works with dictionaries</small>
+                </li>
+                <li>
+                    <pre><code>/setvar key=myList ["Text 1","Text 2"] | /foreach myList {: /echo {{var::index}} - {{var::item}} :}</code></pre>
+                    <small>Variable names are accepted</small>
+                </li>
+                <li>
+                    <pre><code>/foreach myList {: text= i= /echo {{var::i}} - {{var::text}} :}</code></pre>
+                    <small>You can override <code>item</code> and <code>index</code> exposed var names</small>
+                </li>
+            </ul>
+        </div>
+    `,
+}));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
     name: 'array-merge',
     /**
      * @param {NamedArguments} args
