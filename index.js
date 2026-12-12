@@ -590,6 +590,20 @@ function getMatchSource(text, {flagsOverride = '', flagsFilter = []} = {}) {
     }
 }
 
+/**
+ * @param {any} value
+ * @returns {string}
+ */
+function returnScriptValue(value) {
+    if (typeof value === 'string') return value;
+
+    try {
+        return JSON.stringify(value);
+    } catch (error) {
+        return String(value);
+    }
+}
+
 // * MARK:Slash Commands
 
 SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -1340,12 +1354,12 @@ function registerMacros() {
             description: 'The index/es used to target a value of the variable.',
             optional: false,
         }],
-        handler: function ({args: [text, ...indexes]}) {
-            log('getvarindexes', {text, indexes: structuredClone(indexes)});
+        handler: function ({args: [name, ...indexes]}) {
+            log('getvarindexes', {name, indexes: structuredClone(indexes)});
 
             if (!indexes?.length) return '';
 
-            const rawVariable = localVariables.get(text);
+            const rawVariable = localVariables.get(name);
             const rawType = typeof rawVariable;
 
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
@@ -1362,9 +1376,9 @@ function registerMacros() {
 
                 log('getvarindexes', {variable, result});
 
-                return String(result);
+                return returnScriptValue(result);
             } catch (err) {
-                error({err, text, indexes});
+                error({err, name, indexes});
                 return '';
             }
         }
@@ -1388,12 +1402,12 @@ function registerMacros() {
             description: 'The index/es used to target a value of the global variable.',
             optional: false,
         }],
-        handler: function ({args: [text, ...indexes]}) {
-            log('getglobalvarindexes', {text, indexes: structuredClone(indexes)});
+        handler: function ({args: [name, ...indexes]}) {
+            log('getglobalvarindexes', {name, indexes: structuredClone(indexes)});
 
             if (!indexes?.length) return '';
 
-            const rawVariable = globalVariables.get(text);
+            const rawVariable = globalVariables.get(name);
             const rawType = typeof rawVariable;
 
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
@@ -1410,9 +1424,9 @@ function registerMacros() {
 
                 log('getglobalvarindexes', {variable, result});
 
-                return String(result);
+                return returnScriptValue(result);
             } catch (err) {
-                error({err, text, indexes});
+                error({err, name, indexes});
                 return '';
             }
         }
@@ -1472,16 +1486,15 @@ function registerMacros() {
 
                 const pushValue = Array.isArray(current) && Number(lastIndex) < 0;
 
-                if (pushValue) current.push(value);
-                else current[lastIndex] = value;
+                if (pushValue) current.push(parsedValue);
+                else current[lastIndex] = parsedValue;
 
                 log('setvarindexes', {variable});
 
                 localVariables.set(varname, variable);
-
-                return '';
             } catch (err) {
                 error({err});
+            } finally {
                 return '';
             }
         }
@@ -1539,15 +1552,17 @@ function registerMacros() {
                 for (const index of indexes)
                     current = current[index];
 
-                current[lastIndex] = value;
+                const pushValue = Array.isArray(current) && Number(lastIndex) < 0;
+
+                if (pushValue) current.push(parsedValue);
+                else current[lastIndex] = parsedValue;
 
                 log('setglobalvarindexes', {variable});
 
                 globalVariables.set(varname, variable);
-
-                return '';
             } catch (err) {
                 error({err});
+            } finally {
                 return '';
             }
         }
