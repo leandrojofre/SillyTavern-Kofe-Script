@@ -561,17 +561,24 @@ function parseRawValue(value) {
 
 /**
  * @param {string} text
+ * @param {Object} [options]
+ * @param {string} [options.flagsOverride]
+ * @param {string[]} [options.flagsFilter]
  * @returns {string|RegExp}
  */
-function getMatchSource(text) {
+function getMatchSource(text, {flagsOverride = '', flagsFilter = []} = {}) {
     text = String(text);
 
     try {
         if (!isLikelyRegex(text))
             throw new Error(`(${text}) is not valid regex`);
 
-        const regex = text.match(/(?<=^\/).*(?=\/[a-z]*$)/s)?.at(0);
-        const flags = text.match(/(?<=^\/.*\/)[a-z]*$/s)?.at(0);
+        const regex = text.match(/(?<=^\/).*(?=\/[a-z]*$)/s)?.at(0) || '';
+        let flags = flagsOverride?.length ? flagsOverride : text.match(/(?<=^\/.*\/)[a-z]*$/s)?.at(0) || '';
+
+        for (const flag of flagsFilter) {
+            flags = flags.replaceAll(flag, '');
+        }
 
         log('getMatchSource', {regex, flags});
 
@@ -1168,6 +1175,82 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         </div>
     `,
 }));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'replace-once',
+    callback: function(args, value = '') {
+        if (!value) return '';
+
+        try {
+            const { mode = 'literal', pattern: rawPattern, replacer = '' } = args;
+            const pattern = getMatchSource(String(rawPattern), {flagsFilter: ['g']});
+            let result = '';
+
+            if (mode === 'literal') {
+                result = String(value).replace(String(rawPattern), String(replacer));
+            }
+
+            if (mode === 'regex') {
+                result = String(value).replace(pattern, String(replacer));
+            }
+
+            return result;
+        } catch (err) {
+            error({err});
+            return '';
+        }
+    },
+    returns: 'the modified text',
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'mode',
+            description: 'Replaces an occurrence of a pattern',
+            defaultValue: 'literal',
+            isRequired: false,
+            forceEnum: true,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+            enumList: [
+                new SlashCommandEnumValue('literal'),
+                new SlashCommandEnumValue('regex'),
+            ],
+        }),
+        SlashCommandNamedArgument.fromProps({
+            name: 'pattern',
+            description: 'Pattern to search with',
+            isRequired: true,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+        }),
+        SlashCommandNamedArgument.fromProps({
+            name: 'replacer',
+            description: 'Replacement for the text match',
+            defaultValue: '',
+            isRequired: false,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'Text to affect',
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+            defaultValue: '',
+            isRequired: true,
+        }),
+    ],
+    helpString: `
+        <div>
+            It replaces text within the provided string based on the pattern. It just replaces the first match found.
+        </div>
+    `,
+}));
+
 
 // * MARK:Macros Registration
 
