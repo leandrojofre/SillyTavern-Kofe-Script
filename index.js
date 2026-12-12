@@ -531,12 +531,18 @@ function arrayManipulationCommand(args, [target, ...items], {operation = 'pop', 
  * @param {string} value
  * @returns {any}
  */
-function parseRawValues(value) {
+function parseRawValue(value) {
     /** @type {any} */
     let parsed;
 
     try {
-        parsed = JSON.parse(value);
+        parsed = typeof value === 'string' ? JSON.parse(value, (key, value) => {
+            try {
+                return JSON.parse(value);
+            } catch (error) {
+                return value;
+            }
+        }) : value;
     } catch (error) {
         parsed = value;
 
