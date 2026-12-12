@@ -443,7 +443,7 @@ async function getRawEntryField(args, uid) {
 
 /**
  * @param {NamedArguments} args
- * @param {string} target
+ * @param {any} target
  * @returns {{get: Function; set: Function;}}
  */
 function findGetSetForCommandScope(args, target) {
@@ -943,7 +943,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 
         try {
             const { array } = args;
-            const parsedList = findArrayFromScope(args, String(array));
+            const parsedList = findArrayFromScope(args, String(array).trim());
             const names = ['item', 'index'];
             let result;
 
@@ -956,11 +956,12 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 
             for (const [idx, item] of parsedList.entries()) {
                 const value = typeof item === 'string' ? item : JSON.stringify(item);
+
                 closure.scope.setMacro('item', value, true);
                 closure.scope.setMacro('index', idx, true);
                 closure.argumentList = [
-                    /** @type {NamedArgumentAssignment} */({name: names[0], value: item}),
-                    /** @type {NamedArgumentAssignment} */({name: names[1], value: item}),
+                    /** @type {NamedArgumentAssignment} */({name: names[0], value}),
+                    /** @type {NamedArgumentAssignment} */({name: names[1], value: String(idx)}),
                 ];
 
                 closure.breakController = new SlashCommandBreakController();
@@ -1103,14 +1104,14 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         if (!args.index) return returnOnError;
 
         try {
-            const { get: getSource } = findGetSetForCommandScope(args, String(value));
-            const { get: getIndex } = findGetSetForCommandScope(args, String(args.index));
+            const { get: getSource } = findGetSetForCommandScope(args, String(value).trim());
+            const { get: getIndex } = findGetSetForCommandScope(args, String(args.index).trim());
 
             const rawDeletionSource = structuredClone(getSource() || '');
             const rawIndex = structuredClone(getIndex() || '');
 
-            const deletionSource = parseRawValues(rawDeletionSource);
-            const index = parseRawValues(rawIndex);
+            const deletionSource = parseRawValue(rawDeletionSource);
+            const index = parseRawValue(rawIndex);
 
             if (!deletionSource || !rawIndex) return returnOnError;
             if (typeof deletionSource !== 'object') return returnOnError;
@@ -1350,7 +1351,7 @@ function registerMacros() {
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
 
             try {
-                const variable = rawType === 'string' ? JSON.parse(rawVariable) : rawVariable;
+                const variable = parseRawValue(rawVariable);
 
                 if (!variable || typeof variable !== 'object') return '';
 
@@ -1398,7 +1399,7 @@ function registerMacros() {
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
 
             try {
-                const variable = rawType === 'string' ? JSON.parse(rawVariable) : rawVariable;
+                const variable = parseRawValue(rawVariable);
 
                 if (!variable || typeof variable !== 'object') return '';
 
@@ -1455,10 +1456,10 @@ function registerMacros() {
 
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
 
+            const parsedValue = parseRawValue(value);
+
             try {
-                const variable = rawType === 'string' ?
-                    JSON.parse(rawVariable) :
-                    structuredClone(rawVariable);
+                const variable = structuredClone(parseRawValue(rawVariable));
 
                 if (!variable || typeof variable !== 'object')
                     return '';
@@ -1524,10 +1525,10 @@ function registerMacros() {
 
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
 
+            const parsedValue = parseRawValue(value);
+
             try {
-                const variable = rawType === 'string' ?
-                    JSON.parse(rawVariable) :
-                    structuredClone(rawVariable);
+                const variable = structuredClone(parseRawValue(rawVariable));
 
                 if (!variable || typeof variable !== 'object')
                     return '';
@@ -1690,8 +1691,8 @@ function registerMacros() {
                 parsedRight = parsedRight === '' ? globalVariables.get(right) : parsedRight;
             } catch (error) {}
 
-            parsedLeft = parseRawValues(parsedLeft === '' ? left : parsedLeft);
-            parsedRight = parseRawValues(parsedRight === '' ? right : parsedRight);
+            parsedLeft = parseRawValue(parsedLeft === '' ? left : parsedLeft);
+            parsedRight = parseRawValue(parsedRight === '' ? right : parsedRight);
 
             const result = ifOperations[rule](parsedLeft, parsedRight);
 
