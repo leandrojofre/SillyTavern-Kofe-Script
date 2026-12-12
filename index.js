@@ -1046,8 +1046,9 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
      */
     async callback(args, value) {
         const originalPipe = args?._scope?.pipe ?? '';
+        const isIterableAvailable = value && Array.isArray(value);
 
-        if (!value || !Array.isArray(value)) return originalPipe;
+        if (!isIterableAvailable) return originalPipe;
 
         try {
             const [ objectRaw, closure ] = value;
@@ -1063,14 +1064,14 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 
             if (typeof object !== 'object') return originalPipe;
 
-            const names = ['item', 'index'];
+            const macroNames = ['item', 'index'];
             let result;
 
             log({value});
 
             if (closure.argumentList.length >= 1) {
-                names[0] = closure.argumentList[0]?.name ?? names[0];
-                names[1] = closure.argumentList[1]?.name ?? names[1];
+                macroNames[0] = closure.argumentList[0]?.name ?? macroNames[0];
+                macroNames[1] = closure.argumentList[1]?.name ?? macroNames[1];
             }
 
             for (const [idx, item] of Object.entries(object)) {
@@ -1079,12 +1080,11 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
                 closure.scope.setMacro('item', value, true);
                 closure.scope.setMacro('index', idx, true);
                 closure.argumentList = [
-                    /** @type {NamedArgumentAssignment} */({name: names[0], value}),
-                    /** @type {NamedArgumentAssignment} */({name: names[1], value: String(idx)}),
+                    /** @type {NamedArgumentAssignment} */({name: macroNames[0], value}),
+                    /** @type {NamedArgumentAssignment} */({name: macroNames[1], value: String(idx)}),
                 ];
 
                 closure.breakController = new SlashCommandBreakController();
-
                 result = await closure.execute();
 
                 if (result.isAborted) break;
