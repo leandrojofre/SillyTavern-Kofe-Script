@@ -82,15 +82,31 @@ const ifOperations = {
     gte: (left, right) => left >= right,
     lt: (left, right) => left < right,
     lte: (left, right) => left <= right,
-    in: (left, right) => left?.includes && left.includes(right),
-    nin: (left, right) => left?.includes && !left.includes(right),
+    in: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.some(it => left.includes(it)) :
+            left.includes(right);
+    },
+    nin: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.some(it => !left.includes(it)) :
+            !left.includes(right);
+    },
     and: (left, right) => Boolean(left && right),
     or: (left, right) => Boolean(left || right),
     nor: (left, right) => !Boolean(left || right),
     len: (left, right) => left?.length !== undefined && left.length >= Number(right),
     ovlp: (left, right) => {
-        const leftArray = typeof left === 'string' && left.includes(',') ? left.split(/,( )*/) : left;
-        const rightArray = typeof right === 'string' && right.includes(',') ? right.split(/,( )*/) : right;
+        const leftArray = (typeof left === 'string' && left.includes(',')) ? left.split(/,( )*/) : left;
+        const rightArray = (typeof right === 'string' && right.includes(',')) ? right.split(/,( )*/) : right;
 
         if (!Array.isArray(leftArray) || !Array.isArray(rightArray))
             return false;
