@@ -42,7 +42,7 @@ const {
 } = variables;
 
 const {
-    lodash
+    yaml,
 } = SillyTavern.libs;
 
 const extensionName = 'Kofe-Script';
@@ -199,6 +199,28 @@ const HTML_TEMPLATES = {
 	didFallbackFetch: false,
 	extensionFolderPath,
 };
+
+/**
+ * ST sends objects to command in a weird format that often require parsing them again.
+ * For some reason it can randomly escape children objects.
+ */
+const CustomJSON = {
+    stringify: JSON.stringify,
+
+    /**
+     * @param {string} text
+     * @returns {string}
+     */
+    parse(text) {
+        return JSON.parse(text, (key, value) => {
+            try {
+                return JSON.parse(value);
+            } catch (error) {
+                return value;
+            }
+        });
+    },
+}
 
 // * MARK:Debugs methods
 
@@ -1388,6 +1410,64 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             It replaces text within the provided string based on the pattern. It just replaces the first match found.
         </div>
     `,
+}));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'yaml-to-json',
+    callback(args, value = '') {
+        if (typeof value !== 'string') return '';
+
+        const { mode = 'yaml' } = args;
+        const stringifier = mode === 'yaml' ? yaml : CustomJSON;
+        let object;
+
+        try {
+            object = CustomJSON.parse(value);
+        } catch {
+            object = undefined;
+        }
+
+        try {
+            if (!object) object = yaml.parse(value);
+        } catch {
+            object = undefined;
+        }
+
+        if (!object) return '';
+
+        try {
+            return stringifier.stringify(object);
+        } catch (err) {
+            error({err, object, args, value});
+            return '';
+        }
+    },
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'mode',
+            description: 'Selects whether YAML or JSON is converted into the other',
+            defaultValue: 'yaml',
+            isRequired: false,
+            forceEnum: true,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+            enumList: [
+                new SlashCommandEnumValue('yaml', 'It will convert JSON to YAML format (default)'),
+                new SlashCommandEnumValue('json', 'It will convert YAML to JSON format'),
+            ],
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'Text to affect',
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+                ARGUMENT_TYPE.DICTIONARY,
+            ],
+            isRequired: true,
+        }),
+    ],
 }));
 
 
