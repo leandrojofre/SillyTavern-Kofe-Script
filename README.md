@@ -26,10 +26,6 @@ This extension adds a bunch of random commands needed by me for random reasons. 
 
 ### Macros
 
-- `{{condition::left::rule::right}}` It will perform a boolean operation. The `rule` operations are the same as the `/if` command. The macro adds two extra rules:
-  - `ovlp` Checks if two arrays overlap, sharing a value - It accepts comma separated lists.
-  - `test` Checks if a regex (`left`) finds a match in text (`right`).
-
 - `{{sorttext::text::separator::glue}}` Breaks the input text into lines, sorts them, and joins them back together. The text is sorted using a natural sorting algorithm. `separator` can be text or a regular expression (Regex).
 - `{{getvarindexes::varname::index0::index1::indexN}}` Fetches a local variable value at the given index path.
 - `{{getglobalvarindexes::varname::index0::index1::indexN}}` Fetches a global variable value at the given index path.
@@ -37,7 +33,6 @@ This extension adds a bunch of random commands needed by me for random reasons. 
 - `{{setglobalvarindexes::varname::index1::indexN::value}}` Sets a value in a nested global variable object or array.
 - `{{arrayjoin::varname|array::glue}}` Joins all values in an array using the provided glue. The default glue is `, `.
 - `{{arrayshuffle::varname|array::glue}}` Shuffles the items in an array and joins them into a string using the provided glue.
-
 - `{{condition::left::rule::right}}` Performs a boolean operation. The available rules are:
   - `not` - Checks whether `left` evaluates to truth or not, and returns the opposite value.
   - `eq` - Checks whether the values are equal.
