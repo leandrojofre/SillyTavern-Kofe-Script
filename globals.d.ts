@@ -6,7 +6,7 @@ declare namespace KofeScript {
     type NamedArgumentAssignment = SlashCommandNamedArgumentAssignment & {
         start?: 0;
         end?: 0;
-    }
+    };
 
     type WIEntry = {
         uid: number;

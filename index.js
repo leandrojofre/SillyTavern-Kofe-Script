@@ -42,7 +42,7 @@ const {
 } = variables;
 
 const {
-    lodash
+    yaml,
 } = SillyTavern.libs;
 
 const extensionName = 'Kofe-Script';
@@ -82,11 +82,49 @@ const ifOperations = {
     gte: (left, right) => left >= right,
     lt: (left, right) => left < right,
     lte: (left, right) => left <= right,
-    in: (left, right) => left?.includes && left.includes(right),
-    nin: (left, right) => left?.includes && !left.includes(right),
+    in: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.some(it => left.includes(it)) :
+            left.includes(right);
+    },
+    inand: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.every(it => left.includes(it)) :
+            left.includes(right);
+    },
+    nin: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.some(it => !left.includes(it)) :
+            !left.includes(right);
+    },
+    ninand: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.every(it => !left.includes(it)) :
+            !left.includes(right);
+    },
+    and: (left, right) => Boolean(left && right),
+    or: (left, right) => Boolean(left || right),
+    nor: (left, right) => !Boolean(left || right),
+    len: (left, right) => left?.length !== undefined && left.length >= Number(right),
     ovlp: (left, right) => {
-        const leftArray = typeof left === 'string' && left.includes(',') ? left.split(/,( )*/) : left;
-        const rightArray = typeof right === 'string' && right.includes(',') ? right.split(/,( )*/) : right;
+        const leftArray = (typeof left === 'string' && left.includes(',')) ? left.split(/,( )*/) : left;
+        const rightArray = (typeof right === 'string' && right.includes(',')) ? right.split(/,( )*/) : right;
 
         if (!Array.isArray(leftArray) || !Array.isArray(rightArray))
             return false;
@@ -179,6 +217,28 @@ const HTML_TEMPLATES = {
 	didFallbackFetch: false,
 	extensionFolderPath,
 };
+
+/**
+ * ST sends objects to command in a weird format that often require parsing them again.
+ * For some reason it can randomly escape children objects.
+ */
+const CustomJSON = {
+    stringify: JSON.stringify,
+
+    /**
+     * @param {string} text
+     * @returns {string}
+     */
+    parse(text) {
+        return JSON.parse(text, (key, value) => {
+            try {
+                return JSON.parse(value);
+            } catch (error) {
+                return value;
+            }
+        });
+    },
+}
 
 // * MARK:Debugs methods
 
@@ -439,13 +499,13 @@ async function getRawEntryField(args, uid) {
 
 /**
  * @param {NamedArguments} args
- * @param {string} target
+ * @param {any} target
  * @returns {{get: Function; set: Function;}}
  */
 function findGetSetForCommandScope(args, target) {
     let get, set;
 
-    if (args._scope.existsVariable(target)) {
+    if (args?._scope && args._scope.existsVariable(target)) {
         get = () => args._scope.getVariable(target);
         set = (value) => args._scope.setVariable(target, JSON.stringify(value));
     } else if (localVariables.has(target)) {
@@ -481,16 +541,17 @@ function findArrayFromScope(args, target) {
 
     if (!validValue) return [];
 
-    log({list, listType})
+    try {
+        const value = listType === 'string' ?
+            JSON.parse(escapeNewlines(list)) :
+            Array.from(list ?? []);
 
-    const value = listType === 'string' ?
-        JSON.parse(escapeNewlines(list)) :
-        Array.from(list ?? []);
-    log({value})
+        return Array.isArray(value) ? value : [];
+    } catch (error) {
+        log('Raw Parse Failed', {error});
 
-    const isList = Array.isArray(value);
-
-    return isList ? value : [];
+        return [];
+    }
 }
 
 /**
@@ -522,17 +583,22 @@ function arrayManipulationCommand(args, [target, ...items], {operation = 'pop', 
     }
 }
 
-
 /**
  * @param {string} value
  * @returns {any}
  */
-function parseRawValues(value) {
+function parseRawValue(value) {
     /** @type {any} */
     let parsed;
 
     try {
-        parsed = JSON.parse(value);
+        parsed = typeof value === 'string' ? JSON.parse(value, (key, value) => {
+            try {
+                return JSON.parse(value);
+            } catch (error) {
+                return value;
+            }
+        }) : value;
     } catch (error) {
         parsed = value;
 
@@ -551,17 +617,24 @@ function parseRawValues(value) {
 
 /**
  * @param {string} text
+ * @param {Object} [options]
+ * @param {string} [options.flagsOverride]
+ * @param {string[]} [options.flagsFilter]
  * @returns {string|RegExp}
  */
-function getMatchSource(text) {
+function getMatchSource(text, {flagsOverride = '', flagsFilter = []} = {}) {
     text = String(text);
 
     try {
         if (!isLikelyRegex(text))
             throw new Error(`(${text}) is not valid regex`);
 
-        const regex = text.match(/(?<=^\/).*(?=\/[a-z]*$)/s)?.at(0);
-        const flags = text.match(/(?<=^\/.*\/)[a-z]*$/s)?.at(0);
+        const regex = text.match(/(?<=^\/).*(?=\/[a-z]*$)/s)?.at(0) || '';
+        let flags = flagsOverride?.length ? flagsOverride : text.match(/(?<=^\/.*\/)[a-z]*$/s)?.at(0) || '';
+
+        for (const flag of flagsFilter) {
+            flags = flags.replaceAll(flag, '');
+        }
 
         log('getMatchSource', {regex, flags});
 
@@ -570,6 +643,20 @@ function getMatchSource(text) {
         debug('[Error]', text, e);
 
         return text;
+    }
+}
+
+/**
+ * @param {any} value
+ * @returns {string}
+ */
+function returnScriptValue(value) {
+    if (typeof value === 'string') return value;
+
+    try {
+        return JSON.stringify(value);
+    } catch (error) {
+        return String(value);
     }
 }
 
@@ -693,7 +780,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
     callback: function (namedArgs,/**@type {string} */ arrayInput) {
         if (!arrayInput) return JSON.stringify([]);
 
-        log('new-set-from-list input:', arrayInput);
+        log('new-set-from-list', {arrayInput});
 
         try {
             const arrayItems = JSON.parse(arrayInput);
@@ -798,6 +885,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
                 ARGUMENT_TYPE.VARIABLE_NAME,
                 ARGUMENT_TYPE.LIST
             ],
+            enumProvider: commonEnumProviders.variables('all'),
         }),
     ],
     returns: 'The removed element',
@@ -837,6 +925,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
                 ARGUMENT_TYPE.VARIABLE_NAME,
                 ARGUMENT_TYPE.LIST
             ],
+            enumProvider: commonEnumProviders.variables('all'),
         }),
     ],
     returns: 'The removed element',
@@ -877,6 +966,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
                 ARGUMENT_TYPE.VARIABLE_NAME,
                 ARGUMENT_TYPE.LIST
             ],
+            enumProvider: commonEnumProviders.variables('all'),
         }),
         SlashCommandArgument.fromProps({
             description: 'items to add',
@@ -923,9 +1013,11 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 
         try {
             const { array } = args;
-            const parsedList = findArrayFromScope(args, String(array));
+            const parsedList = findArrayFromScope(args, String(array).trim());
             const names = ['item', 'index'];
             let result;
+
+            log({parsedList});
 
             if (closure.argumentList.length >= 1) {
                 names[0] = closure.argumentList[0]?.name ?? names[0];
@@ -934,11 +1026,12 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
 
             for (const [idx, item] of parsedList.entries()) {
                 const value = typeof item === 'string' ? item : JSON.stringify(item);
+
                 closure.scope.setMacro('item', value, true);
                 closure.scope.setMacro('index', idx, true);
                 closure.argumentList = [
-                    /** @type {NamedArgumentAssignment} */({name: names[0], value: item}),
-                    /** @type {NamedArgumentAssignment} */({name: names[1], value: item}),
+                    /** @type {NamedArgumentAssignment} */({name: names[0], value}),
+                    /** @type {NamedArgumentAssignment} */({name: names[1], value: String(idx)}),
                 ];
 
                 closure.breakController = new SlashCommandBreakController();
@@ -980,27 +1073,426 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
     ],
     helpString: `
         <div>
-            It runs a test over the provided array, returning <code>true</code> or <code>false</code> depending on wheter the array passes the test or not. Your test must return <code>true</code> or <code>false</code> on the pipe, otherwise it will return <code>false</code>.
+            It runs a test over the provided array, returning <code>true</code> or <code>false</code> depending on wheter any item in the array passes the test or not. Your test must return <code>true</code> or <code>false</code> on the pipe, otherwise it will return <code>false</code>. As long as one item passes the test, it will return <code>true</code>.
         </div>
         <div>
             <strong>Example:</strong>
             <ul>
                 <li>
-                    <pre><code>/array-some ["Text 1", "Text 2"] {: /tag-exists {{var::item}} :}</code></pre>
+                    <pre><code>/array-some array="[\\"Text 1\\", \\"Text 2\\"]" {: /tag-exists {{var::item}} :}</code></pre>
                     <small>Returns: <code>true</code> if tag with the name exists</small>
                 </li>
                 <li>
-                    <pre><code>/setvar key=myTagList ["Text 1", "Text 2"] | /array-some myTagList {: /tag-exists {{var::item}} :}</code></pre>
+                    <pre><code>/setvar key=myTagList ["Text 1", "Text 2"] | /array-some array=myTagList {: /tag-exists {{var::item}} :}</code></pre>
                     <small>Returns: <code>true</code> if tag with the name exists</small>
                 </li>
                 <li>
-                    <pre><code>/array-some ["Text 1", "Text 2"] {: tag= /tag-exists {{var::tag}} :}</code></pre>
+                    <pre><code>/array-some array="[\\"Text 1\\", \\"Text 2\\"]" {: tag= /tag-exists {{var::tag}} :}</code></pre>
                     <small>Returns: <code>true</code> if tag with the name exists</small>
                 </li>
             </ul>
         </div>
     `,
 }));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'foreach',
+    /**
+     * @param {NamedArguments} args
+     */
+    async callback(args, value) {
+        const originalPipe = args?._scope?.pipe ?? '';
+        const isIterableAvailable = value && Array.isArray(value);
+
+        if (!isIterableAvailable) return originalPipe;
+
+        try {
+            const [ objectRaw, closure ] = value;
+            const isClosure = closure instanceof SlashCommandClosure;
+
+            if (!isClosure) return originalPipe;
+
+            const { get: getObject } = findGetSetForCommandScope(args,
+                typeof objectRaw === 'string' ? objectRaw.trim() : objectRaw,
+            );
+
+            const object = parseRawValue(structuredClone(getObject()));
+
+            if (typeof object !== 'object') return originalPipe;
+
+            const macroNames = ['item', 'index'];
+            let result;
+
+            log({value});
+
+            if (closure.argumentList.length >= 1) {
+                macroNames[0] = closure.argumentList[0]?.name ?? macroNames[0];
+                macroNames[1] = closure.argumentList[1]?.name ?? macroNames[1];
+            }
+
+            for (const [idx, item] of Object.entries(object)) {
+                const value = typeof item === 'string' ? item : JSON.stringify(item);
+
+                closure.scope.setMacro('item', value, true);
+                closure.scope.setMacro('index', idx, true);
+                closure.argumentList = [
+                    /** @type {NamedArgumentAssignment} */({name: macroNames[0], value}),
+                    /** @type {NamedArgumentAssignment} */({name: macroNames[1], value: String(idx)}),
+                ];
+
+                closure.breakController = new SlashCommandBreakController();
+                result = await closure.execute();
+
+                if (result.isAborted) break;
+                if (result.isBreak) break;
+            }
+
+            return String(result?.pipe ?? originalPipe);
+        } catch (err) {
+            error({err});
+            return originalPipe;
+        }
+    },
+    returns: 'void',
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'The list you want to run a test over',
+            typeList: [
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.DICTIONARY,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: JSON.stringify([]),
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+        SlashCommandArgument.fromProps({
+            description: 'Operation that you will perform over the array.',
+            typeList: [
+                ARGUMENT_TYPE.CLOSURE
+            ],
+            defaultValue: '',
+            isRequired: true,
+        }),
+    ],
+    helpString: `
+        <div>
+            It runs a set of commands once per each item in the provided dictionary or list. The closure containing the commands is given the item and its index, relative to the source object, on each iteration.
+        </div>
+        <div>
+            <strong>Example:</strong>
+            <ul>
+                <li>
+                    <pre><code>/foreach ["Text 1","Text 2"] {: /echo {{var::index}} - {{var::item}} :}</code></pre>
+                    <small>The base of how the command works with lists</small>
+                </li>
+                <li>
+                    <pre><code>/foreach {"first":"Text 1","second":"Text 2"} {: /echo {{var::index}} - {{var::item}} :}</code></pre>
+                    <small>The base of how the command works with dictionaries</small>
+                </li>
+                <li>
+                    <pre><code>/setvar key=myList ["Text 1","Text 2"] | /foreach myList {: /echo {{var::index}} - {{var::item}} :}</code></pre>
+                    <small>Variable names are accepted</small>
+                </li>
+                <li>
+                    <pre><code>/foreach myList {: text= i= /echo {{var::i}} - {{var::text}} :}</code></pre>
+                    <small>You can override <code>item</code> and <code>index</code> exposed var names</small>
+                </li>
+            </ul>
+        </div>
+    `,
+}));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'array-merge',
+    /**
+     * @param {NamedArguments} args
+     * @param {string} value
+     * @returns {string}
+     */
+    callback(args, value) {
+        if (!args.source) return '[]';
+
+        try {
+            const { source: rawSource } = args;
+            const sourceArray = structuredClone(findArrayFromScope(args, String(rawSource)) || []);
+            const toMergeArray = structuredClone(findArrayFromScope(args, String(value)) || []);
+
+            const newArray = [
+                ...sourceArray,
+                ...toMergeArray,
+            ];
+
+            return JSON.stringify(newArray);
+        } catch (err) {
+            error({err});
+            return String(args.source);
+        }
+    },
+    returns: 'the new array',
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'source',
+            description: 'The list where the items will be added to',
+            typeList: [
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: JSON.stringify([]),
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'List to be merged with the source.',
+            typeList: [
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: '',
+            isRequired: true,
+        }),
+    ],
+    helpString: `
+        <div>
+            It will merge the items from two arrays into one. It will not modify the source, and it will return the new array.
+        </div>
+        <div>
+            <strong>Example:</strong>
+            <ul>
+                <li>
+                    <pre><code>/array-merge source="[\\"Text 1\\", \\"Text 2\\"]" "[\\"Text 3\\", \\"Text 4\\"]" </code></pre>
+                    <small>Returns: <code>["Text 1", "Text 2", "Text 3", "Text 4"]</code></small>
+                </li>
+            </ul>
+        </div>
+    `,
+}));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'delete-at',
+    /**
+     * @param {NamedArguments} args
+     * @param {string} value
+     * @returns {string}
+     */
+    callback(args, value) {
+        const returnOnError = value || ''
+        if (!args.index) return returnOnError;
+
+        try {
+            const { get: getSource } = findGetSetForCommandScope(args, String(value).trim());
+            const { get: getIndex } = findGetSetForCommandScope(args, String(args.index).trim());
+
+            const rawDeletionSource = structuredClone(getSource() || '');
+            const rawIndex = structuredClone(getIndex() || '');
+
+            const deletionSource = parseRawValue(rawDeletionSource);
+            const index = parseRawValue(rawIndex);
+
+            if (!deletionSource || !rawIndex) return returnOnError;
+            if (typeof deletionSource !== 'object') return returnOnError;
+
+            if (Array.isArray(deletionSource)) {
+                if (typeof index !== 'number') return returnOnError;
+
+                deletionSource.splice(index, 1);
+            } else {
+                delete deletionSource[index];
+            }
+
+            return JSON.stringify(deletionSource);
+        } catch (err) {
+            error({err});
+            return returnOnError;
+        }
+    },
+    returns: 'the new array',
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'index',
+            description: 'The index to remove from the list or dictionary.',
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: JSON.stringify([]),
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'Deletion source.',
+            typeList: [
+                ARGUMENT_TYPE.DICTIONARY,
+                ARGUMENT_TYPE.LIST,
+                ARGUMENT_TYPE.VARIABLE_NAME,
+            ],
+            defaultValue: '',
+            isRequired: true,
+            enumProvider: commonEnumProviders.variables('all'),
+        }),
+    ],
+    helpString: `
+        <div>
+            It will delete the selected index from the list or array. It accepts variable names both at the source and value. If a variable name is given, it will not be modified.
+        </div>
+        <div>
+            <strong>Example:</strong>
+            <ul>
+                <li>
+                    <pre><code>/delete-at index="name" {name: "John", age: 30}</code></pre>
+                    <small>Returns: <code>{age: 30}</code></small>
+                </li>
+                <li>
+                    <pre><code>/delete-at index="1" [0, 1, 2, 3]</code></pre>
+                    <small>Returns: <code>[0, 2, 3]</code></small>
+                </li>
+            </ul>
+        </div>
+    `,
+}));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'replace-once',
+    callback: function(args, value = '') {
+        if (!value) return '';
+
+        try {
+            const { mode = 'literal', pattern: rawPattern, replacer = '' } = args;
+            const pattern = getMatchSource(String(rawPattern), {flagsFilter: ['g']});
+            let result = '';
+
+            if (mode === 'literal') {
+                result = String(value).replace(String(rawPattern), String(replacer));
+            }
+
+            if (mode === 'regex') {
+                result = String(value).replace(pattern, String(replacer));
+            }
+
+            return result;
+        } catch (err) {
+            error({err});
+            return '';
+        }
+    },
+    returns: 'the modified text',
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'mode',
+            description: 'Replaces an occurrence of a pattern',
+            defaultValue: 'literal',
+            isRequired: false,
+            forceEnum: true,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+            enumList: [
+                new SlashCommandEnumValue('literal'),
+                new SlashCommandEnumValue('regex'),
+            ],
+        }),
+        SlashCommandNamedArgument.fromProps({
+            name: 'pattern',
+            description: 'Pattern to search with',
+            isRequired: true,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+        }),
+        SlashCommandNamedArgument.fromProps({
+            name: 'replacer',
+            description: 'Replacement for the text match',
+            defaultValue: '',
+            isRequired: false,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'Text to affect',
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+            defaultValue: '',
+            isRequired: true,
+        }),
+    ],
+    helpString: `
+        <div>
+            It replaces text within the provided string based on the pattern. It just replaces the first match found.
+        </div>
+    `,
+}));
+
+SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    name: 'yaml-to-json',
+    callback(args, value = '') {
+        if (typeof value !== 'string') return '';
+
+        const { mode = 'yaml' } = args;
+        const stringifier = mode === 'yaml' ? yaml : CustomJSON;
+        let object;
+
+        try {
+            object = CustomJSON.parse(value);
+        } catch {
+            object = undefined;
+        }
+
+        try {
+            if (!object) object = yaml.parse(value);
+        } catch {
+            object = undefined;
+        }
+
+        if (!object) return '';
+
+        try {
+            return stringifier.stringify(object);
+        } catch (err) {
+            error({err, object, args, value});
+            return '';
+        }
+    },
+    namedArgumentList: [
+        SlashCommandNamedArgument.fromProps({
+            name: 'mode',
+            description: 'Selects whether YAML or JSON is converted into the other',
+            defaultValue: 'yaml',
+            isRequired: false,
+            forceEnum: true,
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+            ],
+            enumList: [
+                new SlashCommandEnumValue('yaml', 'It will convert JSON to YAML format (default)'),
+                new SlashCommandEnumValue('json', 'It will convert YAML to JSON format'),
+            ],
+        }),
+    ],
+    unnamedArgumentList: [
+        SlashCommandArgument.fromProps({
+            description: 'Text to affect',
+            typeList: [
+                ARGUMENT_TYPE.STRING,
+                ARGUMENT_TYPE.DICTIONARY,
+            ],
+            isRequired: true,
+        }),
+    ],
+    helpString: `
+        <div>
+            It will transform YAML text into a JSON compatible object, and JSON compatible objects into YAML text.
+        </div>
+    `,
+}));
+
 
 // * MARK:Macros Registration
 
@@ -1074,15 +1566,10 @@ function registerMacros() {
     macros.register('getvarindexes', {
         category: macros.category.UTILITY,
         list: {
-            min: 0
+            min: 0,
         },
-        returnType: [
-            macros.valueType.STRING,
-            macros.valueType.NUMBER,
-            macros.valueType.INTEGER,
-            macros.valueType.BOOLEAN,
-        ],
-        description: 'Fetches the value of a local variable at a given index.',
+        returnType: Object.values(macros.valueType),
+        description: 'Fetches the value of a local variable at a given index path.',
         unnamedArgs: [{
             name: 'varname',
             type: macros.valueType.STRING,
@@ -1094,18 +1581,18 @@ function registerMacros() {
             description: 'The index/es used to target a value of the variable.',
             optional: false,
         }],
-        handler: function ({args: [text, ...indexes]}) {
-            log('getvarindexes', {text, indexes: structuredClone(indexes)});
+        handler: function ({args: [name, ...indexes]}) {
+            log('getvarindexes', {name, indexes: structuredClone(indexes)});
 
             if (!indexes?.length) return '';
 
-            const rawVariable = localVariables.get(text);
+            const rawVariable = localVariables.get(name);
             const rawType = typeof rawVariable;
 
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
 
             try {
-                const variable = rawType === 'string' ? JSON.parse(rawVariable) : rawVariable;
+                const variable = parseRawValue(rawVariable);
 
                 if (!variable || typeof variable !== 'object') return '';
 
@@ -1116,9 +1603,9 @@ function registerMacros() {
 
                 log('getvarindexes', {variable, result});
 
-                return String(result);
+                return returnScriptValue(result);
             } catch (err) {
-                error({err, text, indexes});
+                error({err, name, indexes});
                 return '';
             }
         }
@@ -1129,17 +1616,12 @@ function registerMacros() {
         list: {
             min: 0
         },
-        returnType: [
-            macros.valueType.STRING,
-            macros.valueType.NUMBER,
-            macros.valueType.INTEGER,
-            macros.valueType.BOOLEAN,
-        ],
-        description: 'Fetches the value of a global variable at a given index.',
+        returnType: Object.values(macros.valueType),
+        description: 'Fetches the value of a global variable at a given index path.',
         unnamedArgs: [{
             name: 'varname',
             type: macros.valueType.STRING,
-            description: 'The name of the variable.',
+            description: 'The name of the global variable.',
             optional: false,
         },{
             name: 'indexes',
@@ -1147,18 +1629,18 @@ function registerMacros() {
             description: 'The index/es used to target a value of the global variable.',
             optional: false,
         }],
-        handler: function ({args: [text, ...indexes]}) {
-            log('getglobalvarindexes', {text, indexes: structuredClone(indexes)});
+        handler: function ({args: [name, ...indexes]}) {
+            log('getglobalvarindexes', {name, indexes: structuredClone(indexes)});
 
             if (!indexes?.length) return '';
 
-            const rawVariable = globalVariables.get(text);
+            const rawVariable = globalVariables.get(name);
             const rawType = typeof rawVariable;
 
             if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
 
             try {
-                const variable = JSON.parse(rawVariable);
+                const variable = parseRawValue(rawVariable);
 
                 if (!variable || typeof variable !== 'object') return '';
 
@@ -1169,9 +1651,145 @@ function registerMacros() {
 
                 log('getglobalvarindexes', {variable, result});
 
-                return String(result);
+                return returnScriptValue(result);
             } catch (err) {
-                error({err, text, indexes});
+                error({err, name, indexes});
+                return '';
+            }
+        }
+    });
+
+    macros.register('setvarindexes', {
+        category: macros.category.UTILITY,
+        list: {
+            min: 0
+        },
+        returnType: macros.valueType.STRING,
+        returns: 'It returns an empty string.',
+        description: 'Sets the value of a local variable at a given index path.',
+        unnamedArgs: [{
+            name: 'varname',
+            type: macros.valueType.STRING,
+            description: 'The name of the variable.',
+            optional: false,
+        },{
+            name: 'value',
+            type: Object.values(macros.valueType),
+            description: 'New value of the variable at the given index.',
+            optional: false,
+        },{
+            name: 'indexes',
+            type: macros.valueType.STRING,
+            description: 'The index/es used to target a value of the variable.',
+            optional: false,
+        }],
+        handler: function ({args: [varname, value, ...indexes]}) {
+            log('setvarindexes', {
+                varname,
+                value,
+                indexes: structuredClone(indexes)
+            });
+
+            if (!indexes?.length) return '';
+
+            const rawVariable = localVariables.get(varname);
+            const rawType = typeof rawVariable;
+
+            if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
+
+            const parsedValue = parseRawValue(value);
+
+            try {
+                const variable = structuredClone(parseRawValue(rawVariable));
+
+                if (!variable || typeof variable !== 'object')
+                    return '';
+
+                const lastIndex = indexes.pop();
+                let current = variable;
+
+                for (const index of indexes)
+                    current = current[index];
+
+                const pushValue = Array.isArray(current) && Number(lastIndex) < 0;
+
+                if (pushValue) current.push(parsedValue);
+                else current[lastIndex] = parsedValue;
+
+                log('setvarindexes', {variable});
+
+                localVariables.set(varname, variable);
+            } catch (err) {
+                error({err});
+            } finally {
+                return '';
+            }
+        }
+    });
+
+    macros.register('setglobalvarindexes', {
+        category: macros.category.UTILITY,
+        list: {
+            min: 0
+        },
+        returnType: macros.valueType.STRING,
+        returns: 'It returns an empty string.',
+        description: 'Sets the value of a global variable at a given index path.',
+        unnamedArgs: [{
+            name: 'varname',
+            type: macros.valueType.STRING,
+            description: 'The name of the global variable.',
+            optional: false,
+        },{
+            name: 'value',
+            type: Object.values(macros.valueType),
+            description: 'New value of the global variable at the given index.',
+            optional: false,
+        },{
+            name: 'indexes',
+            type: macros.valueType.STRING,
+            description: 'The index/es used to target a value of the global variable.',
+            optional: false,
+        }],
+        handler: function ({args: [varname, value, ...indexes]}) {
+            log('setglobalvarindexes', {
+                varname,
+                value,
+                indexes: structuredClone(indexes)
+            });
+
+            if (!indexes?.length) return '';
+
+            const rawVariable = globalVariables.get(varname);
+            const rawType = typeof rawVariable;
+
+            if (!rawVariable || !getIndexValidTypes.includes(rawType)) return '';
+
+            const parsedValue = parseRawValue(value);
+
+            try {
+                const variable = structuredClone(parseRawValue(rawVariable));
+
+                if (!variable || typeof variable !== 'object')
+                    return '';
+
+                const lastIndex = indexes.pop();
+                let current = variable;
+
+                for (const index of indexes)
+                    current = current[index];
+
+                const pushValue = Array.isArray(current) && Number(lastIndex) < 0;
+
+                if (pushValue) current.push(parsedValue);
+                else current[lastIndex] = parsedValue;
+
+                log('setglobalvarindexes', {variable});
+
+                globalVariables.set(varname, variable);
+            } catch (err) {
+                error({err});
+            } finally {
                 return '';
             }
         }
@@ -1195,7 +1813,7 @@ function registerMacros() {
             type: macros.valueType.STRING,
         }],
         handler({args: [list, glue]}) {
-            log('getglobalvarindexes', {list, glue});
+            log('arrayjoin', {list, glue});
 
             if (!list?.length) return '';
 
@@ -1222,9 +1840,51 @@ function registerMacros() {
         }
     });
 
+    macros.register('arrayshuffle', {
+        category: macros.category.UTILITY,
+        returnType: macros.valueType.STRING,
+        description: 'It will merge a list into a string, using the input text as glue. The items will be sorted randomly (shuffled) before gluing them together.',
+        unnamedArgs: [{
+            name: 'list',
+            description: 'variable name or array',
+            defaultValue: '[]',
+            optional: false,
+            type: macros.valueType.STRING,
+        }, {
+            name: 'glue',
+            description: 'text used to glue list items together',
+            defaultValue: ', ',
+            optional: true,
+            type: macros.valueType.STRING,
+        }],
+        handler({args: [list, glue]}) {
+            log('arrayjoin', {list, glue});
+
+            if (!list?.length) return '';
+
+            /** @type {any[]} */
+            let array;
+
+            try {
+                array = localVariables.get(list) || globalVariables.get(list) || list;
+                array = typeof array === 'string' ? JSON.parse(array) : array;
+                array = Array.isArray(array) ? array : [];
+
+                if (!array?.length) return '';
+
+                return array
+                    .toSorted(() => Math.random() - 0.5)
+                    .join(glue || ', ');
+            } catch (err) {
+                error('[Error parsing an array]', err);
+                return list;
+            }
+        }
+    });
+
     macros.register('condition', {
         category: macros.category.UTILITY,
-        description: 'Allows to perform a boolean operation based off the given parameters. The rule operations are the same as the /if command. Extra comparison rules are: ovlp (Checks if two arrays overlap, sharing a value - It accepts comma separated lists) and test (Checks if regex at the left finds a match in text at right).',
+        description: 'Allows to perform a boolean operation based off the given parameters. The rule operations are the same as the /if command. There are extra comparison rules. ovlp: Checks if two arrays overlap, sharing a value - It accepts comma separated lists. test: Checks if regex at the left finds a match in text at right. and: Checks if both left and right are truth. or: Checks if either left or right is truth. nor: Checks if both left and right are not truth. len: Checks if the length of left (array or text) is equal or higher than the value sent at right (number). inand: Works the same as the rule in, but if the right argument is an array, it will return true if all of its items are included in the left argument. ninand: Works the same as the rule nin, but if the right argument is an array, it will return true if none of its items are included in the left argument.',
         returnType: macros.valueType.BOOLEAN,
         unnamedArgs: [{
             name: 'left',
@@ -1252,19 +1912,37 @@ function registerMacros() {
                 macros.valueType.STRING,
             ],
         }],
-        handler({args: [left, rule, right], rawOriginal}) {
-            rule = rule.toLowerCase();
+        handler({args: [left, rule, right]}) {
+            log('condition', {left, rule, right});
+
+            rule = rule?.toLowerCase();
 
             if (rule in ifOperations !== true) {
                 return String(isTrueBoolean(left));
             }
 
-            left = parseRawValues(left);
-            right = parseRawValues(right);
+            let parsedLeft = '', parsedRight = '';
 
-            return String(ifOperations[rule](left, right) || false);
+            try {
+                parsedLeft = localVariables.get(left);
+                parsedLeft = parsedLeft === '' ? globalVariables.get(left) : parsedLeft;
+            } catch (error) {}
+
+            try {
+                parsedRight = localVariables.get(right);
+                parsedRight = parsedRight === '' ? globalVariables.get(right) : parsedRight;
+            } catch (error) {}
+
+            parsedLeft = parseRawValue(parsedLeft === '' ? left : parsedLeft);
+            parsedRight = parseRawValue(parsedRight === '' ? right : parsedRight);
+
+            const result = ifOperations[rule](parsedLeft, parsedRight);
+
+            log('condition', {parsedLeft, rule, parsedRight, result});
+
+            return String(result || false);
         },
-    })
+    });
 }
 
 // * MARK:Settings Controls
