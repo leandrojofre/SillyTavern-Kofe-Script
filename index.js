@@ -1486,6 +1486,11 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             isRequired: true,
         }),
     ],
+    helpString: `
+        <div>
+            It will transform YAML text into a JSON compatible object, and JSON compatible objects into YAML text.
+        </div>
+    `,
 }));
 
 
