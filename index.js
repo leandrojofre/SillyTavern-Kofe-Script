@@ -91,6 +91,15 @@ const ifOperations = {
             right.some(it => left.includes(it)) :
             left.includes(right);
     },
+    inand: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.every(it => left.includes(it)) :
+            left.includes(right);
+    },
     nin: (left, right) => {
         const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
 
@@ -98,6 +107,15 @@ const ifOperations = {
 
         return Array.isArray(right) ?
             right.some(it => !left.includes(it)) :
+            !left.includes(right);
+    },
+    ninand: (left, right) => {
+        const canProceed = left?.includes && (typeof right === 'string' || Array.isArray(right));
+
+        if (!canProceed) return false;
+
+        return Array.isArray(right) ?
+            right.every(it => !left.includes(it)) :
             !left.includes(right);
     },
     and: (left, right) => Boolean(left && right),
@@ -1543,7 +1561,7 @@ function registerMacros() {
     macros.register('getvarindexes', {
         category: macros.category.UTILITY,
         list: {
-            min: 0
+            min: 0,
         },
         returnType: Object.values(macros.valueType),
         description: 'Fetches the value of a local variable at a given index path.',
@@ -1861,7 +1879,7 @@ function registerMacros() {
 
     macros.register('condition', {
         category: macros.category.UTILITY,
-        description: 'Allows to perform a boolean operation based off the given parameters. The rule operations are the same as the /if command. There are extra comparison rules. ovlp: Checks if two arrays overlap, sharing a value - It accepts comma separated lists. test: Checks if regex at the left finds a match in text at right. and: Checks if both left and right are truth. or: Checks if either left or right is truth. nor: Checks if both left and right are not truth. len: Checks if the length of left (array or text) is equal or higher than the value sent at right (number).',
+        description: 'Allows to perform a boolean operation based off the given parameters. The rule operations are the same as the /if command. There are extra comparison rules. ovlp: Checks if two arrays overlap, sharing a value - It accepts comma separated lists. test: Checks if regex at the left finds a match in text at right. and: Checks if both left and right are truth. or: Checks if either left or right is truth. nor: Checks if both left and right are not truth. len: Checks if the length of left (array or text) is equal or higher than the value sent at right (number). inand: Works the same as the rule in, but if the right argument is an array, it will return true if all of its items are included in the left argument. ninand: Works the same as the rule nin, but if the right argument is an array, it will return true if none of its items are included in the left argument.',
         returnType: macros.valueType.BOOLEAN,
         unnamedArgs: [{
             name: 'left',
@@ -1919,7 +1937,7 @@ function registerMacros() {
 
             return String(result || false);
         },
-    })
+    });
 }
 
 // * MARK:Settings Controls
