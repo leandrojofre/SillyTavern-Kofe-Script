@@ -1153,7 +1153,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             return originalPipe;
         }
     },
-    returns: 'true or false',
+    returns: 'void',
     unnamedArgumentList: [
         SlashCommandArgument.fromProps({
             description: 'The list you want to run a test over',
